@@ -1,0 +1,313 @@
+---
+title: "Computer lab 3 block 1"
+author: "albba064, tatha821, anhtr209"
+date: '`r Sys.Date()`'
+output: pdf_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE,
+                      fig.align = "center", fig.width = 7, fig.height = 5)
+library(mvtnorm)
+```
+
+
+# Assignment 1: Ensemble methods 
+
+\newpage
+
+# Assignment 2: Mixture models
+
+\newpage
+
+# Assignment 3: Discriminative and generative models 
+
+```{r A3_data}
+set.seed(123)
+
+N=300 # number of training points
+M=3000 # number of test points
+D=2 # number of dimensions
+tr <- matrix(nrow=N, ncol=D+1) # training data
+te <- matrix(nrow=M, ncol=D+1) # test data
+B <- 10 # number of bootstrap samples
+pte <- matrix(nrow=M,ncol=B) # class predictions for the test data from
+# the individual predictors
+
+# producing the training data
+mu1<-c(0,0)
+Sigma1 <- matrix(c(5,1,1,5),D,D)
+dat1<-rmvnorm(n = 1100, mu1, Sigma1)
+mu2<-c(4,6)
+Sigma2 <- matrix(c(5,-1,-1,5),D,D)
+dat2<-rmvnorm(n = 1100, mu2, Sigma2)
+mu3<-c(7,2)
+Sigma3 <- matrix(c(3,2,2,3),D,D)
+dat3<-rmvnorm(n = 1100, mu3, Sigma3)
+tr[1:100,]<-c(dat1[1:100,],rep(1,100))
+tr[101:200,]<-c(dat2[1:100,],rep(2,100))
+tr[201:300,]<-c(dat3[1:100,],rep(3,100))
+te[1:1000,]<-c(dat1[101:1100,],rep(1,1000))
+te[1001:2000,]<-c(dat2[101:1100,],rep(2,1000))
+te[2001:3000,]<-c(dat3[101:1100,],rep(3,1000))
+
+K=3 # number of classes
+pi <- vector(length=K) # mixing coefficients
+mu <- matrix(nrow=K, ncol=D) # class conditional means
+Sigma <- array(dim=c(D,D,K)) # class conditional covariances
+p <- matrix(nrow=M, ncol=K) # posterior class probabilities
+
+# returns the mode/majority of a vector
+getmode <- function(v) {
+  uniqv <- unique(v)
+  uniqv[which.max(tabulate(match(v, uniqv)))]
+}
+```
+
+The data come from a Gaussian mixture model with three components, equal
+priors, and different mean vectors and covariance matrices. We use
+$N = 300$ training points (100 per class) and $M = 3000$ test points (1000 per
+class). Figure \ref{fig:a3data} shows all 3300 generated points. The classes
+overlap clearly, so no classifier can reach zero test error.
+
+```{r A3_plot_data, fig.cap = "\\label{fig:a3data}All generated points, colored by the component that produced them.", fig.height = 4.5}
+plot(dat1, xlim = c(-10, 15), ylim = c(-10, 15),
+     xlab = expression(x[1]), ylab = expression(x[2]), pch = 1, cex = 0.5)
+points(dat2, col = "red", pch = 1, cex = 0.5)
+points(dat3, col = "blue", pch = 1, cex = 0.5)
+legend("topleft", legend = c("Class 1", "Class 2", "Class 3"),
+       col = c("black", "red", "blue"), pch = 1, bty = "n")
+```
+
+## 3.1 Generative model turned into a discriminative model
+
+```{r A3_generative}
+# Learn the generative model p(x, y) = p(y) p(x | y) by maximum likelihood
+# (MLFC Method 10.1, Eq. 10.3)
+fit_gmm <- function(data) {
+  n <- nrow(data)
+  pi_hat <- numeric(K)
+  mu_hat <- matrix(nrow = K, ncol = D)
+  Sigma_hat <- array(dim = c(D, D, K))
+  for (k in 1:K) {
+    xk <- data[data[, D+1] == k, 1:D, drop = FALSE]
+    nk <- nrow(xk)
+    pi_hat[k] <- nk / n                                   # Eq. 10.3a
+    mu_hat[k, ] <- colMeans(xk)                           # Eq. 10.3b
+    centered <- sweep(xk, 2, mu_hat[k, ])
+    Sigma_hat[, , k] <- t(centered) %*% centered / nk     # Eq. 10.3c (ML, 1/n_k)
+  }
+  list(pi = pi_hat, mu = mu_hat, Sigma = Sigma_hat)
+}
+
+# Posterior p(y = k | x) proportional to p(x | y = k) p(y = k)
+posterior_gmm <- function(model, x) {
+  post <- sapply(1:K, function(k)
+    model$pi[k] * dmvnorm(x, mean = model$mu[k, ], sigma = model$Sigma[, , k]))
+  post / rowSums(post)
+}
+
+# Discriminative prediction: class with the highest posterior probability
+predict_gmm <- function(model, x) {
+  max.col(posterior_gmm(model, x), ties.method = "first")
+}
+
+model <- fit_gmm(tr)
+pi <- model$pi
+mu <- model$mu
+Sigma <- model$Sigma
+p <- posterior_gmm(model, te[, 1:D])
+pred_single <- max.col(p, ties.method = "first")
+err_single <- mean(pred_single != te[, D+1])
+```
+
+We first learn a generative model of $p(\mathbf{x}, y) = p(\mathbf{x} \mid y)\,p(y)$,
+where $p(y)$ is categorical and $p(\mathbf{x} \mid y = k) = \mathcal{N}(\mathbf{x} \mid \boldsymbol{\mu}_k, \boldsymbol{\Sigma}_k)$.
+The parameters are learned from the training data with maximum likelihood, which
+has the closed-form solution
+
+$$
+\hat{\pi}_k = \frac{n_k}{n}, \qquad
+\hat{\boldsymbol{\mu}}_k = \frac{1}{n_k} \sum_{i:\, y_i = k} \mathbf{x}_i, \qquad
+\hat{\boldsymbol{\Sigma}}_k = \frac{1}{n_k} \sum_{i:\, y_i = k} (\mathbf{x}_i - \hat{\boldsymbol{\mu}}_k)(\mathbf{x}_i - \hat{\boldsymbol{\mu}}_k)^T .
+$$
+
+We then turn the generative model into a discriminative one with Bayes' theorem,
+
+$$
+p(y = k \mid \mathbf{x}) = \frac{\hat{\pi}_k\, \mathcal{N}(\mathbf{x} \mid \hat{\boldsymbol{\mu}}_k, \hat{\boldsymbol{\Sigma}}_k)}{\sum_{j=1}^{K} \hat{\pi}_j\, \mathcal{N}(\mathbf{x} \mid \hat{\boldsymbol{\mu}}_j, \hat{\boldsymbol{\Sigma}}_j)},
+$$
+
+and predict the class with the highest posterior probability. This is quadratic
+discriminant analysis (QDA). Table \ref{tab:a3est} shows the estimates next to
+the true values.
+
+```{r A3_estimates_table}
+true_mu <- unname(rbind(mu1, mu2, mu3))
+true_Sigma <- list(Sigma1, Sigma2, Sigma3)
+fmt_vec <- function(v) paste0("(", paste(sprintf("%.2f", v), collapse = ", "), ")")
+fmt_mat <- function(S) paste0("[", sprintf("%.2f", S[1,1]), ", ", sprintf("%.2f", S[1,2]),
+                              "; ", sprintf("%.2f", S[2,1]), ", ", sprintf("%.2f", S[2,2]), "]")
+est_tab <- data.frame(
+  Class = 1:K,
+  pi_hat = sprintf("%.3f", pi),
+  mu_hat = apply(mu, 1, fmt_vec),
+  mu_true = apply(true_mu, 1, fmt_vec),
+  Sigma_hat = sapply(1:K, function(k) fmt_mat(Sigma[, , k])),
+  Sigma_true = sapply(true_Sigma, fmt_mat)
+)
+knitr::kable(est_tab, align = "c",
+             col.names = c("Class", "$\\hat{\\pi}_k$", "$\\hat{\\mu}_k$", "$\\mu_k$",
+                           "$\\hat{\\Sigma}_k$", "$\\Sigma_k$"),
+             caption = "\\label{tab:a3est}Maximum likelihood estimates and true parameters.",
+             escape = FALSE)
+```
+
+The priors are estimated as exactly $1/3$, since each class has 100 training
+points. The means and covariances are close to the true values, given that each
+class only has 100 points.
+
+**The test error rate of the model is `r sprintf("%.4f", err_single)`.**
+Table \ref{tab:a3conf} shows the confusion matrix, and Figure \ref{fig:a3regions}
+shows the learned decision regions. The boundaries are curved because the
+logarithm of each Gaussian density is quadratic in $\mathbf{x}$ and the classes
+have different covariance matrices.
+
+```{r A3_confusion}
+conf <- unclass(table(pred_single, te[, D+1]))
+dimnames(conf) <- list(paste("Predicted", 1:K), paste("True", 1:K))
+knitr::kable(conf, caption = "\\label{tab:a3conf}Confusion matrix for the test data (rows: predicted class, columns: true class).")
+```
+
+```{r A3_regions, fig.cap = "\\label{fig:a3regions}Decision regions of the model learned in 3.1, with the test points.", fig.width = 5.5, fig.height = 4.5, out.width = "75%"}
+g1 <- seq(-10, 15, length.out = 250)
+g2 <- seq(-10, 15, length.out = 250)
+grid <- as.matrix(expand.grid(g1, g2))
+grid_pred <- matrix(predict_gmm(model, grid), nrow = length(g1))
+image(g1, g2, grid_pred, col = c("grey85", "mistyrose", "lightblue"),
+      xlab = expression(x[1]), ylab = expression(x[2]))
+points(te[, 1:D], col = c("black", "red", "blue")[te[, D+1]], pch = 1, cex = 0.3)
+legend("topleft", legend = c("Class 1", "Class 2", "Class 3"),
+       col = c("black", "red", "blue"), pch = 1, bty = "n", bg = "white")
+```
+
+## 3.2 Bagging
+
+```{r A3_bagging}
+for (b in 1:B) {
+  idx <- sample(1:N, N, replace = TRUE)   # bootstrapped training data (Algorithm 7.1)
+  model_b <- fit_gmm(tr[idx, ])
+  pte[, b] <- predict_gmm(model_b, te[, 1:D])
+}
+
+pred_bag <- apply(pte, 1, getmode)        # majority voting
+err_bag <- mean(pred_bag != te[, D+1])
+err_each <- colMeans(pte != te[, D+1])
+```
+
+We learn $B = `r B`$ base models. Each is the model from 3.1, trained on a
+bootstrapped sample of the training data: $N$ points drawn with replacement.
+Every base model predicts a class label for each test point, and the ensemble
+combines the predictions by majority voting.
+
+```{r A3_bagging_table}
+bag_tab <- data.frame(
+  Model = c(paste("Base model", 1:B), "Bagged ensemble (majority vote)",
+            "Single model from 3.1"),
+  Error = sprintf("%.4f", c(err_each, err_bag, err_single))
+)
+knitr::kable(bag_tab, align = c("l", "c"), col.names = c("Model", "Test error rate"),
+             caption = "\\label{tab:a3bag}Test error rates of the base models, the bagged ensemble and the single model.")
+```
+
+**The test error rate of the bagged model is `r sprintf("%.4f", err_bag)`,
+compared with `r sprintf("%.4f", err_single)` for the single model from 3.1.**
+The base models have error rates between `r sprintf("%.4f", min(err_each))` and
+`r sprintf("%.4f", max(err_each))`, so the ensemble is better than the average
+base model. It is hardly better than the single model learned on all the
+training data, though.
+
+```{r A3_bayes_error}
+# Monte Carlo estimate of the Bayes error, using the true parameters
+set.seed(1)
+n_mc <- 1e5
+true_S <- list(Sigma1, Sigma2, Sigma3)
+x_mc <- do.call(rbind, lapply(1:K, function(k) rmvnorm(n_mc, true_mu[k, ], true_S[[k]])))
+y_mc <- rep(1:K, each = n_mc)
+dens_mc <- sapply(1:K, function(k) dmvnorm(x_mc, true_mu[k, ], true_S[[k]]))
+bayes_err <- mean(max.col(dens_mc) != y_mc)
+```
+
+**Explanation.** Bagging reduces the variance of the base model's predictions
+without changing their bias. Let $z_1, \dots, z_B$ be the base models'
+predictions, identically distributed with variance $\sigma^2$ and average
+correlation $\rho$. Then 
+
+$$
+\mathrm{Var}\left[\frac{1}{B}\sum_{b=1}^{B} z_b\right] = \frac{1-\rho}{B}\sigma^2 + \rho\sigma^2 .
+$$
+
+Bagging therefore helps most when the base model has a large variance and the
+base models are not too correlated, as with deep decision trees. Neither holds
+here:
+
+* **The base model has low variance.** QDA has few parameters (a prior, a mean
+  vector and a covariance matrix per class), estimated in closed form from 100
+  points per class. Small changes in the training data only move the decision
+  boundaries slightly, so $\sigma^2$ is already small.
+* **The base models are highly correlated.** All the bootstrapped samples come
+  from the same 300 points, so the base models have almost the same decision
+  boundaries and $\rho$ is close to 1. The term $\rho\sigma^2$ then dominates,
+  and increasing $B$ does not reduce it.
+* **The model has almost no bias and is close to optimal.** The data really
+  were generated by a Gaussian mixture, so the model's assumptions hold. Most
+  of the remaining error comes from the overlap between the classes, which no
+  classifier can remove. A Monte Carlo estimate with the true parameters gives a
+  Bayes error rate of about `r sprintf("%.3f", bayes_err)`. Both the single model
+  and the bagged model are already at this level (the small differences are
+  sampling noise from the finite test set).
+
+In addition, each bootstrapped sample only contains about 1 − (1 − 1/N)ᴺ ≈ 1 − e⁻¹ ≈ 63% of the distinct training points, so each base model is learned from less information than the single model from 3.1, which was learned from all 300 training points. On average, the base models are therefore slightly worse: their mean test error rate is 0.0929, compared with 0.0910, and 8 of the 10 base models have a higher error rate than the single model (Table 3). The few base models with a slightly lower error rate differ from the single model by only a handful of the 3000 test points, which is within the sampling noise of the test set. The vote makes up for the weaker base models, but there is little left to gain.
+
+\newpage
+
+# Assignment 4: Theoretical
+## Question 1:  In an ensemble model, is it true that the larger the number B of ensemble members the more flexible the ensemble model?
+
+**Reference:** MLFC, p.
+
+## Question 2: In AdaBoost, what is the loss function used to train the boosted classifier at each iteration?
+
+**Reference:** MLFC, p. 
+
+## Question 3: Sketch how you would use cross-validation to select the number of components (or clusters) in unsupervised learning of GMMs.
+ 
+**Reference:** MLFC, p
+
+\newpage
+
+# Appendix: R code {-}
+
+# Assignment 1
+
+
+# Assignment 2
+
+
+# Assignment 3
+
+## Data (code given in the assignment) {-}
+```{r app-A3-data, ref.label = c("A3_data", "A3_plot_data"), echo = TRUE, eval = FALSE}
+```
+
+## 3.1 Generative model and its use as a discriminative model {-}
+```{r app-A3-generative, ref.label = c("A3_generative", "A3_estimates_table", "A3_confusion", "A3_regions"), echo = TRUE, eval = FALSE}
+```
+
+## 3.2 Bagging {-}
+```{r app-A3-bagging, ref.label = c("A3_bagging", "A3_bagging_table"), echo = TRUE, eval = FALSE}
+```
+
+## Bayes error estimate {-}
+```{r app-A3-bayes, ref.label = c("A3_bayes_error"), echo = TRUE, eval = FALSE}
+```
