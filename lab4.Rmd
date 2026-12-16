@@ -1,5 +1,5 @@
 ---
-title: "Computer lab 3 block 1"
+title: "Computer lab 3 block 2"
 author: "albba064, tatha821, anhtr209"
 date: '`r Sys.Date()`'
 output: pdf_document
@@ -290,7 +290,7 @@ show_run(res[["3"]])
 plot_mu(res[["3"]])
 plot_llik(res[["3"]])
 ```
-
+\newpage
 ## M = 2 (too few clusters)
 
 ```{r m2}
@@ -298,7 +298,7 @@ show_run(res[["2"]])
 plot_mu(res[["2"]])
 plot_llik(res[["2"]])
 ```
-
+\newpage
 ## M = 4 (too many clusters)
 
 ```{r m4}
