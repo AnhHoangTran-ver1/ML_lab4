@@ -1,5 +1,5 @@
 ---
-title: "Computer lab 3 block 2"
+title: "Computer lab block 2"
 author: "albba064, tatha821, anhtr209"
 date: '`r Sys.Date()`'
 output: pdf_document
