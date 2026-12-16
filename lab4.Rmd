@@ -192,7 +192,7 @@ for (i in 1:n) {
 }
 ```
 
-# 2. EM algorithm
+## 2. EM algorithm
 
 The E-step computes the weights
 
@@ -281,9 +281,9 @@ for (M in c(3, 2, 4)) {
 }
 ```
 
-# 3. Results for M = 2, 3, 4
+## 3. Results for M = 2, 3, 4
 
-## M = 3 (correct number of clusters)
+### M = 3 (correct number of clusters)
 
 ```{r m3}
 show_run(res[["3"]])
@@ -291,7 +291,7 @@ plot_mu(res[["3"]])
 plot_llik(res[["3"]])
 ```
 \newpage
-## M = 2 (too few clusters)
+### M = 2 (too few clusters)
 
 ```{r m2}
 show_run(res[["2"]])
@@ -299,7 +299,7 @@ plot_mu(res[["2"]])
 plot_llik(res[["2"]])
 ```
 \newpage
-## M = 4 (too many clusters)
+### M = 4 (too many clusters)
 
 ```{r m4}
 show_run(res[["4"]])
@@ -307,7 +307,7 @@ plot_mu(res[["4"]])
 plot_llik(res[["4"]])
 ```
 
-## Comparison
+### Comparison
 
 
 ```{r compare}
@@ -649,6 +649,7 @@ $k-1$ folds and compute the log-likelihood of fold $i$.
 
 Since clustering is mainly about finding meaningful groups, we may still prefer
 a smaller $M$ if a larger one only improves the likelihood slightly.
+
 **Reference:** MLFC, p. 296
 
 \newpage
