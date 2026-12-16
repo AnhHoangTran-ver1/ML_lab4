@@ -13,6 +13,148 @@ library(mvtnorm)
 
 
 # Assignment 1: Ensemble methods 
+## 1. 
+
+* **Classify Y from X1 and X2, where Y is binary and X1 and X2 continuous. You should learn a random forest with 1, 10 and 100 trees. Use nodesize = 25 and keep.forest =TRUE. Compute the misclassification error in the test dataset. **
+
+```{r, A1_data}
+library(randomForest)
+
+# Train data 
+set.seed(54321)
+x1<-runif(100)
+x2<-runif(100)
+trdata<-cbind(x1,x2)
+y<-as.numeric(x1<x2)
+trlabels<-as.factor(y)
+
+# Test data
+set.seed(1234)
+x1<-runif(1000)
+x2<-runif(1000)
+tedata<-cbind(x1,x2)
+y<-as.numeric(x1<x2)
+telabels<-as.factor(y)
+```
+
+```{r, A1_trainModels}
+set.seed(1234)
+rf_1tree  <- randomForest(x = trdata, y = trlabels, ntree = 1, nodesize = 25, keep.forest = TRUE)
+
+set.seed(1234)
+rf_10tree  <- randomForest(x = trdata, y = trlabels, ntree = 10, nodesize = 25, keep.forest = TRUE)
+
+set.seed(1234)
+rf_100tree  <- randomForest(x = trdata, y = trlabels, ntree = 100, nodesize = 25, keep.forest = TRUE)
+```
+
+```{r, A1_predict_evaluate}
+# prediction 1 tree
+pred_1tree <- predict(rf_1tree, newdata = tedata, type = "response")
+
+# prediction 10 trees
+pred_10tree <- predict(rf_10tree, newdata = tedata, type = "response")
+
+# prediction 100 trees
+pred_100tree <- predict(rf_100tree, newdata = tedata, type = "response")
+
+knitr::kable(data.frame(mean(pred_1tree != telabels), 
+                        mean(pred_10tree != telabels), 
+                        mean(pred_100tree != telabels)
+                        ), 
+             col.names = c("1", "10", "100"),
+             caption = "Mean prediction error, original dataset"
+             )
+
+```
+
+* **Comment:** The missclassification rate *decreases* with *incrasing number of trees*
+
+## 2.
+* **Repeat the procedure above for 1000 training datasets of size 100 and report the mean and variance of the misclassification errors.**
+
+```{r, randomForrest_expanded.function}
+# The following function is used to fit the models for the remaining questions in assignment 1
+# It accepts arguments:
+#        's': a string of the logical expression used to lable train and test datapoints 
+#        'nodesize': nodesize used by randomForrest — only changed in A1.4 (defaul = 25) 
+# Returns a data.frame containing missclassification errors in test data for when nTree = 1, 10, 100, respectivly. 
+
+randomForest_expanded <- function(s, nodesize = 25){
+  misclass_df <- data.frame(matrix(nrow = 0, ncol = 3)) 
+  set.seed(1234)
+  x1<-runif(1000)
+  x2<-runif(1000)
+  tedata<-cbind(x1,x2)
+  y<-as.numeric(eval(str2lang(s = s)))
+  telabels<-as.factor(y)
+  
+  for(i in 1:1000){
+    set.seed(1234 + i)
+    
+    x1 <- runif(100)
+    x2 <- runif(100)
+    trdata<-cbind(x1,x2)
+    trlabels<-as.factor(as.numeric(eval(str2lang(s = s))))
+    
+    misClass <- 0L
+    
+    for(ntree in 1:3){
+      rf_model <- randomForest(x = trdata, 
+                               y = trlabels, 
+                               ntree = c(1, 10, 100)[ntree], 
+                               nodesize = nodesize, 
+                               keep.forest = TRUE)
+      misClass[ntree] <- mean(predict(rf_model, tedata) != telabels)
+    }
+    
+    misclass_df <- rbind(misclass_df, misClass)
+  }
+  colnames(misclass_df) <- c("1", "10", "100")
+  return(misclass_df)
+}
+```
+
+
+```{r, largeDataset_version1}
+rF_v1 <- randomForest_expanded(s = "x1<x2")
+knitr::kable(cbind("Mean" = sapply(rF_v1, mean),
+"Var" = sapply(rF_v1, var)) |> round(digits = 4))
+```
+* **Comment:** The mean misclassification error decreases as the number of threes in the forest increases. The largest improvment is when the number of trees increases from 1 to 10, while further increasing to 100 has a smaller effect. The variance also generally decreases when the number of trees increase, however, no significant improvment happend when we went from 10 to 100 trees. 
+
+## 3. 
+
+* **Repeat the exercise above but this time use the condition (x1<0.5) instead of (x1<x2) when producing the training and test datasets.**
+
+```{r, largeDataset_version2}
+rF_v2 <- randomForest_expanded(s = "x1<0.5")
+knitr::kable(cbind("Mean" = sapply(rF_v2, mean),
+"Var" = sapply(rF_v2, var)) |> round(digits = 4))
+```
+* **Comment:** Here we can again observed that the mean and variance of the misclassification rate decreases with and increase in number of trees. However, there has been a significant decrease in both values for the model trained on 100 trees compared to the previous model. 
+
+## 4. 
+
+* **Repeat the exercise above but this time use the condition ((x1<0.5 & x2<0.5) | (x1>0.5 & x2>0.5)) instead of (x1<x2) when producing the training and test datasets. Unlike above, use nodesize = 12 for this exercise.** 
+
+```{r, largeDataset_version3}
+rF_v3 <- randomForest_expanded(s = "(x1<0.5 & x2<0.5)| (x1>0.5 & x2>0.5)", nodesize = 12)
+knitr::kable(cbind("Mean" = sapply(rF_v3, mean),
+"Var" = sapply(rF_v3, var)) |> round(digits = 4))
+```
+* **Comment:** This model preforms worse than the previous model, while still offering an improvment in mean misclassification rate when number of tress used = 100 compared to the model in 1.2. However, the varianc has increased for ntrees = 10 and 100 compared to the previous models. 
+## 5. Answer the following questions
+
+* **What happens with the mean error rate when the number of trees in the random forest grows? Why? ** 
+
+The mean error rate **decreases** as the number of trees in the random forest grows. This is because random forest combines predictions from multiple decision trees through majority rule. Individual trees are trained on different bootstrap-samples, their predictions vary. Combining more trees reduces the influense of individual trees and makes the overall predictions more stable. This is also why the variance generally decreases when the number of trees increase, although as we observed, after a certain number adding more trees offers diminishing improvements. 
+
+* **The third dataset represents a slightly more complicated classification problem than the first one. Still, you should get better performance for it when using sufficient trees in the random forest. Explain why you get better performance.**
+
+The original datasets labeling condition $x_1 < x_2$ creates a diagonal decision (classification) boundary at $x_1 = x_2$. This is important because decision trees make either vertical or horizontal splits (aligned with the axes). Consequently, the model needs to make more splits to approximate the boundary.
+
+The third dataset, on the other hand, has axis-aligned decision boundaries at $x_1 = 0.5$ and $x_2 = 0.5$. So, while the classification task is a bit more complicated, the random forest can "find" the underlying classification rules using fewer splits, resulting in better performance when a sufficient number of trees is used.
 
 \newpage
 
@@ -267,14 +409,16 @@ here:
   and the bagged model are already at this level (the small differences are
   sampling noise from the finite test set).
 
-In addition, each bootstrapped sample only contains about 1 − (1 − 1/N)ᴺ ≈ 1 − e⁻¹ ≈ 63% of the distinct training points, so each base model is learned from less information than the single model from 3.1, which was learned from all 300 training points. On average, the base models are therefore slightly worse: their mean test error rate is 0.0929, compared with 0.0910, and 8 of the 10 base models have a higher error rate than the single model (Table 3). The few base models with a slightly lower error rate differ from the single model by only a handful of the 3000 test points, which is within the sampling noise of the test set. The vote makes up for the weaker base models, but there is little left to gain.
+In addition, each bootstrapped sample only contains about $1- (1-1/N)^N \approx 1 - e^{-1} \approx 63\%$of the distinct training points, so each base model is learned from less information than the single model from 3.1, which was learned from all 300 training points. On average, the base models are therefore slightly worse: their mean test error rate is 0.0929, compared with 0.0910, and 8 of the 10 base models have a higher error rate than the single model (Table 3). The few base models with a slightly lower error rate differ from the single model by only a handful of the 3000 test points, which is within the sampling noise of the test set. The vote makes up for the weaker base models, but there is little left to gain.
 
 \newpage
 
 # Assignment 4: Theoretical
 ## Question 1:  In an ensemble model, is it true that the larger the number B of ensemble members the more flexible the ensemble model?
 
-**Reference:** MLFC, p.
+Yes and no. On page 197 in MLFC, it is explicitly stated that adding more members B does not make the model more flexible. This is true for bagging and random forest, where adding more members primarily reduces variance without fundamentally changing the models fit. However, in boosting models (e.g. AdaBoost), flexibility does increase with B (MLFC p. 208 & 210). Thus, the effect of increasing B depends on the type of ensemble method.
+
+**Reference:** MLFC, p. 197, 208, 210
 
 ## Question 2: In AdaBoost, what is the loss function used to train the boosted classifier at each iteration?
 
@@ -290,7 +434,26 @@ In addition, each bootstrapped sample only contains about 1 − (1 − 1/N)ᴺ �
 
 # Assignment 1
 
+## 1.1 
+```{r A1-data, ref.label = c("A1_data", "A1_trainModels", "A1_predict_evaluate"), echo = TRUE, eval = FALSE}
+```
 
+## Function for random forest used in remaining questions is assignment 1
+```{r A1-rfFunctionCustom, ref.label = c("randomForrest_expanded.function"), echo = TRUE, eval = FALSE}
+```
+
+
+## 1.2
+```{r A1-2, ref.label = c("largeDataset_version1"), echo = TRUE, eval = FALSE}
+```
+
+## 1.3
+```{r A1-3, ref.label = c("largeDataset_version2"), echo = TRUE, eval = FALSE}
+```
+
+## 1.4
+```{r A1-4, ref.label = c("largeDataset_version3"), echo = TRUE, eval = FALSE}
+```
 # Assignment 2
 
 
