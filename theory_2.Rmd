@@ -1,0 +1,20 @@
+---
+title: "Theory 2: AdaBoost and the Exponential Loss"
+output: pdf_document
+---
+
+**Question:** In AdaBoost, what is the loss function used to train the boosted classifier at each iteration?
+
+## Answer: the exponential loss
+
+In AdaBoost, the ensemble members and their coefficients $\alpha^{(b)}$ are trained greedily by minimising the exponential loss of the boosted classifier at each iteration. The exponential loss is given by
+
+$$
+L(y \cdot f(\mathbf{x})) = \exp\big(-y \cdot f(\mathbf{x})\big), \qquad (8.5)
+$$
+
+where $y \cdot f(\mathbf{x})$ is the margin of the classifier.
+
+The ensemble members are added one at a time, and when member $b$ is added, this is done to minimise the exponential loss (8.5) of the entire ensemble constructed so far (that is, the boosted classifier consisting of the first $b$ members).
+
+The main reason for choosing the exponential loss, and not one of the other loss functions discussed in Section 5.2, is that it results in convenient closed form expressions (much like the squared error loss in linear regression), as we will see

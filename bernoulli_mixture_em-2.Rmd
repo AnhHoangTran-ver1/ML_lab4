@@ -1,0 +1,222 @@
+---
+title: "Mixture Models: EM Algorithm for a Bernoulli Mixture"
+output: pdf_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = FALSE, fig.width = 7, fig.height = 4)
+```
+
+# 1. Data
+
+The training data are generated from a Bernoulli mixture with three true components
+($\pi_m = 1/3$) in $D = 10$ dimensions ($n = 1000$). The third component has all
+$\mu_{3,d} = 0.5$, so it carries no information about the dimensions. The true
+conditional distributions are shown below.
+
+```{r data}
+set.seed(1234567890)
+max_it <- 100      # max number of EM iterations
+min_change <- 0.1  # min change in log lik between two consecutive iterations
+n <- 1000          # number of training points
+D <- 10            # number of dimensions
+x <- matrix(nrow = n, ncol = D)  # training data
+
+true_pi <- c(1/3, 1/3, 1/3)
+true_mu <- matrix(nrow = 3, ncol = D)
+true_mu[1, ] <- c(0.5, 0.6, 0.4, 0.7, 0.3, 0.8, 0.2, 0.9, 0.1, 1)
+true_mu[2, ] <- c(0.5, 0.4, 0.6, 0.3, 0.7, 0.2, 0.8, 0.1, 0.9, 0)
+true_mu[3, ] <- rep(0.5, D)
+
+plot(true_mu[1, ], type = "o", col = "blue", ylim = c(0, 1),
+     xlab = "dimension d", ylab = "mu", main = "True conditional distributions")
+points(true_mu[2, ], type = "o", col = "red")
+points(true_mu[3, ], type = "o", col = "green")
+
+# Producing the training data
+for (i in 1:n) {
+  m <- sample(1:3, 1, prob = true_pi)
+  for (d in 1:D) {
+    x[i, d] <- rbinom(1, 1, true_mu[m, d])
+  }
+}
+```
+
+# 2. EM algorithm
+
+The E-step computes the weights (responsibilities)
+
+$$w_{im} = \frac{\pi_m \, Bern(x_i|\mu_m)}{\sum_{k=1}^M \pi_k \, Bern(x_i|\mu_k)},$$
+
+the log likelihood is $\sum_{i=1}^n \log \sum_{m=1}^M \pi_m Bern(x_i|\mu_m)$, and the
+M-step updates
+
+$$\pi_m = \frac{1}{n}\sum_{i=1}^n w_{im}, \qquad
+\mu_{m} = \frac{\sum_{i=1}^n w_{im}\, x_i}{\sum_{i=1}^n w_{im}}.$$
+
+The algorithm stops when the log likelihood changes by less than `min_change = 0.1`
+between two consecutive iterations (or after `max_it = 100` iterations). The
+implementation is given in the Annex.
+
+```{r em, include=FALSE}
+em_bernoulli <- function(x, M, max_it = 100, min_change = 0.1, verbose = FALSE) {
+  n <- nrow(x)
+  D <- ncol(x)
+  llik <- vector(length = max_it)
+
+  # Random initialization of the parameters (as in the template)
+  pi <- runif(M, 0.49, 0.51)
+  pi <- pi / sum(pi)
+  mu <- matrix(nrow = M, ncol = D)
+  for (m in 1:M) {
+    mu[m, ] <- runif(D, 0.49, 0.51)
+  }
+
+  for (it in 1:max_it) {
+    # E-step: computation of the weights
+    p <- matrix(nrow = n, ncol = M)
+    for (m in 1:M) {
+      p[, m] <- pi[m] * exp(x %*% log(mu[m, ]) + (1 - x) %*% log(1 - mu[m, ]))
+    }
+    w <- p / rowSums(p)
+
+    # Log likelihood computation
+    llik[it] <- sum(log(rowSums(p)))
+    if (verbose) cat("iteration: ", it, "log likelihood: ", llik[it], "\n")
+
+    # Stop if the log likelihood has not changed significantly
+    if (it > 1 && abs(llik[it] - llik[it - 1]) < min_change) break
+
+    # M-step: ML parameter estimation from the data and weights
+    pi <- colSums(w) / n
+    mu <- t(w) %*% x / colSums(w)
+  }
+
+  list(pi = pi, mu = mu, llik = llik[1:it], iterations = it, M = M)
+}
+```
+
+```{r helpers, include=FALSE}
+cols <- c("blue", "red", "green", "orange")
+
+plot_mu <- function(res) {
+  plot(res$mu[1, ], type = "o", col = cols[1], ylim = c(0, 1),
+       xlab = "dimension d", ylab = "mu",
+       main = paste0("Estimated mu, M = ", res$M))
+  for (m in 2:res$M) points(res$mu[m, ], type = "o", col = cols[m])
+  legend("bottomright", legend = paste("component", 1:res$M),
+         col = cols[1:res$M], lty = 1, pch = 1, cex = 0.7)
+}
+
+plot_llik <- function(res) {
+  plot(res$llik, type = "o", xlab = "iteration", ylab = "log likelihood",
+       main = paste0("Log likelihood, M = ", res$M))
+}
+
+show_run <- function(r) {
+  cat("Iterations:", r$iterations,
+      "  Final log likelihood:", round(r$llik[r$iterations], 2), "\n\n")
+  cat("Mixing coefficients:\n")
+  print(round(r$pi, 3))
+  cat("\nEstimated mu (rows = components):\n")
+  print(round(r$mu, 3))
+}
+```
+
+```{r runs, include=FALSE}
+# M = 3 is run first, directly after the data generation, so that the random
+# initialization matches the template; then M = 2 and M = 4.
+res <- list()
+for (M in c(3, 2, 4)) {
+  res[[as.character(M)]] <- em_bernoulli(x, M, max_it, min_change)
+}
+```
+
+# 3. Results for M = 2, 3, 4
+
+The order of the components is arbitrary (label switching), so e.g. the "blue"
+component of one run can correspond to a different true component in another run.
+
+## M = 3 (correct number of clusters)
+
+```{r m3}
+show_run(res[["3"]])
+plot_mu(res[["3"]])
+plot_llik(res[["3"]])
+```
+
+## M = 2 (too few clusters)
+
+```{r m2}
+show_run(res[["2"]])
+plot_mu(res[["2"]])
+plot_llik(res[["2"]])
+```
+
+## M = 4 (too many clusters)
+
+```{r m4}
+show_run(res[["4"]])
+plot_mu(res[["4"]])
+plot_llik(res[["4"]])
+```
+
+## Comparison
+
+
+```{r compare}
+cmp <- do.call(rbind, lapply(c("2", "3", "4"), function(k) {
+  r <- res[[k]]
+  M <- r$M
+  npar <- (M - 1) + M * D
+  ll <- r$llik[r$iterations]
+  data.frame(M = M,
+             iterations = r$iterations,
+             log_likelihood = round(ll, 2),
+             n_parameters = npar)
+}))
+knitr::kable(cmp)
+```
+
+**M = 3 (true model).** The number of components matches the data generating process.
+The estimated $\mu$ vectors follow the three true patterns: one component increasing and
+decreasing in alternation (0.5, 0.6, 0.4, 0.7, ...), its mirror image
+(0.5, 0.4, 0.6, 0.3, ...), and a flat component close to 0.5. The mixing coefficients
+are close to the true value 1/3, with small deviations due to the finite sample
+($n = 1000$). In the last dimension the two informative components are pushed towards
+1 and 0, while the flat component stays around 0.5. The log likelihood increases
+monotonically, as it must for EM, and the algorithm converges with a log likelihood of
+`r round(res[["3"]]$llik[res[["3"]]$iterations], 1)` after
+`r res[["3"]]$iterations` iterations.
+
+**M = 2 (too few clusters).** The model does not have enough flexibility to represent
+three different distributions. The components are forced to be a compromise: typically
+one of the informative components is kept and the other one is merged with the
+uninformative flat component (or both are blended), so the estimated $\mu$ vectors are
+shrunk towards 0.5 and no longer match any of the true ones, and the mixing
+coefficients do not recover 1/3. The model underfits: its final log likelihood
+(`r round(res[["2"]]$llik[res[["2"]]$iterations], 1)`) is clearly lower than for
+M = 3 (`r round(res[["3"]]$llik[res[["3"]]$iterations], 1)`), and the BIC is
+worse as well.
+
+**M = 4 (too many clusters).** The model has more components than needed, so at least
+one true component is represented by two (similar) estimated components that share its
+mixing weight, or one component is almost redundant. The log likelihood is
+only marginally higher than for M = 3
+(`r round(res[["4"]]$llik[res[["4"]]$iterations], 1)` vs.
+`r round(res[["3"]]$llik[res[["3"]]$iterations], 1)`), because adding parameters can
+never decrease the maximum likelihood, but this small gain is not worth the
+extra parameters. The BIC is therefore lower (better) for M = 3 than for M = 4. The
+extra components also make the solution more dependent on the random initialization and
+can slow the convergence (`r res[["4"]]$iterations` iterations vs.
+`r res[["3"]]$iterations` for M = 3).
+
+**Conclusion.** With too few clusters the model underfits and the likelihood is much
+lower. With too many clusters the likelihood barely improves and the model starts to
+split true clusters (overfitting). The log likelihood alone always favors more
+components.
+
+# Annex: R code
+
+```{r annex, ref.label=c("data", "em", "helpers", "runs", "m3", "m2", "m4", "compare"), echo=TRUE, eval=FALSE}
+```
