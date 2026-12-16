@@ -636,8 +636,20 @@ The ensemble members are added one at a time, and when member $b$ is added, this
 **Reference:** MLFC, p. 205
 
 ## Question 3: Sketch how you would use cross-validation to select the number of components (or clusters) in unsupervised learning of GMMs.
- 
-**Reference:** MLFC, p
+
+Since there are no labels, there is no new data error to validate on. A GMM is
+a probabilistic model, though, so we can use the likelihood of held-out data
+instead:
+  
+1. Split the data into $k$ folds.
+2. For each candidate $M$ and each fold $i$, learn the GMM with EM on the other
+$k-1$ folds and compute the log-likelihood of fold $i$.
+3. Average the held-out log-likelihood over the folds for each $M$.
+4. Select the $M$ with the largest average, and refit on all the data.
+
+Since clustering is mainly about finding meaningful groups, we may still prefer
+a smaller $M$ if a larger one only improves the likelihood slightly.
+**Reference:** MLFC, p. 296
 
 \newpage
 
